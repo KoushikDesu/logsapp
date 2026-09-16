@@ -191,9 +191,17 @@ router.get('/ice-candidates/:callId', authenticateToken, async (req: AuthRequest
       return;
     }
 
-    const allCandidates = callRes.rows[0].ice_candidates || [];
-    const otherCandidates = allCandidates
-      .filter((c: any) => c.senderId !== userId && c.candidate)
+    let allCandidates = callRes.rows[0].ice_candidates || [];
+    if (typeof allCandidates === 'string') {
+      try {
+        allCandidates = JSON.parse(allCandidates);
+      } catch (e) {
+        allCandidates = [];
+      }
+    }
+
+    const otherCandidates = (Array.isArray(allCandidates) ? allCandidates : [])
+      .filter((c: any) => c && c.senderId && String(c.senderId).toLowerCase() !== String(userId).toLowerCase() && c.candidate)
       .map((c: any) => c.candidate);
 
     res.json({ candidates: otherCandidates });

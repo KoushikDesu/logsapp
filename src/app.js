@@ -304,6 +304,16 @@ function render() {
   const root = document.getElementById('app');
   if (!root) return;
 
+  // 1. Preserve typed input draft and cursor position
+  const activeInputEl = document.getElementById('chat-message-input');
+  if (activeInputEl && state.activeChatId) {
+    state.chatDrafts = state.chatDrafts || {};
+    state.chatDrafts[state.activeChatId] = activeInputEl.value;
+  }
+  const wasInputFocused = activeInputEl && document.activeElement === activeInputEl;
+  const selStart = activeInputEl ? activeInputEl.selectionStart : null;
+  const selEnd = activeInputEl ? activeInputEl.selectionEnd : null;
+
   if (state.isDark) {
     document.documentElement.classList.add('dark');
   } else {
@@ -348,6 +358,18 @@ function render() {
 
   bindMainEvents();
   renderCallOverlay();
+
+  // 2. Restore typed input draft and cursor position
+  const newInputEl = document.getElementById('chat-message-input');
+  if (newInputEl && state.activeChatId && state.chatDrafts && state.chatDrafts[state.activeChatId] !== undefined) {
+    newInputEl.value = state.chatDrafts[state.activeChatId];
+    if (wasInputFocused) {
+      newInputEl.focus();
+      if (selStart !== null && selEnd !== null) {
+        newInputEl.setSelectionRange(selStart, selEnd);
+      }
+    }
+  }
 }
 
 // ============================================================
@@ -673,13 +695,13 @@ function renderChatList() {
               ${isBlocked ? `<span class="text-[9px] bg-red-500/15 text-red-400 border border-red-500/25 px-1 py-0.2 rounded font-mono">BLOCKED</span>` : ''}
             </div>
             <div class="flex items-center gap-1.5 shrink-0 ml-2">
-              <span class="text-[11px] ${hasUnread ? 'text-blue-500 font-semibold' : (state.isDark ? 'text-slate-400' : 'text-slate-500')}">${time}</span>
+              <span class="chat-time-preview text-[11px] ${hasUnread ? 'text-blue-500 font-semibold' : (state.isDark ? 'text-slate-400' : 'text-slate-500')}">${time}</span>
               ${hasUnread ? `<span class="w-2 h-2 rounded-full bg-blue-500 ring-4 ring-blue-500/25 animate-ping"></span>` : ''}
             </div>
           </div>
 
           <div class="flex items-center justify-between mt-1">
-            <p class="text-xs ${hasUnread ? (state.isDark ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold') : (state.isDark ? 'text-slate-400' : 'text-slate-500')} truncate flex-1">${lastMsg}</p>
+            <p class="chat-last-msg-preview text-xs ${hasUnread ? (state.isDark ? 'text-slate-100 font-semibold' : 'text-slate-900 font-semibold') : (state.isDark ? 'text-slate-400' : 'text-slate-500')} truncate flex-1">${lastMsg}</p>
             ${hasUnread ? `<span class="bg-blue-600 text-white font-bold text-[10px] px-1.5 py-0.2 rounded-full shadow-md shrink-0 ml-2">${unreadCount}</span>` : ''}
           </div>
 
@@ -698,43 +720,44 @@ function renderChatList() {
 // ============================================================
 // CHAT AREA
 // ============================================================
+// Render Chat Area (Messages, Input Bar, Header)
 function renderChatArea() {
-  const activeChat = state.chats.find(c => c.id === state.activeChatId);
-  if (!activeChat) {
+  if (!state.activeChatId) {
     return `
-    <div class="flex-1 h-full flex flex-col items-center justify-center p-8 text-center select-none ${state.isDark ? 'text-slate-400' : 'text-slate-500'}">
-      <div class="max-w-md space-y-4">
-        <div class="flex justify-center">${LOGO_SVG}</div>
-        <h2 class="text-2xl font-bold font-heading ${state.isDark ? 'text-slate-100' : 'text-slate-900'} drop-shadow-sm">LogsApp 2.0 Web Chat</h2>
-        <p class="text-xs leading-relaxed ${state.isDark ? 'text-slate-400' : 'text-slate-600'}">Ultra-fast messaging, 1GB file transfers, audio calling, reports & moderation with zero-sudo Linux terminal sync.</p>
-        <div class="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-500/10 border border-blue-500/25 text-blue-500 rounded-full text-xs font-mono backdrop-blur-md shadow-sm">
-          <span class="mdi mdi-console"></span> CLI: logsapp chats
-        </div>
+    <div class="flex-1 flex flex-col items-center justify-center p-6 text-center select-none ${state.isDark ? 'text-slate-400' : 'text-slate-500'}">
+      <div class="w-20 h-20 rounded-3xl bg-blue-600/10 border border-blue-500/20 flex items-center justify-center text-blue-500 mb-4 shadow-xl">
+        <span class="mdi mdi-chat-processing text-4xl"></span>
       </div>
+      <h3 class="text-lg font-bold ${state.isDark ? 'text-white' : 'text-slate-900'} mb-1 font-heading">Your Encrypted Workstation</h3>
+      <p class="text-xs max-w-sm mb-4">Transfer files up to 1GB, copy code snippets, message yourself across devices, or run one-click Linux CLI transfers.</p>
     </div>`;
   }
 
+  const activeChat = state.chats.find(c => c.id === state.activeChatId) || {};
   const isSelf = Boolean(activeChat.is_self);
   const other = !activeChat.is_group && !isSelf && activeChat.other_participants ? activeChat.other_participants[0] : null;
+  const isBlocked = other && state.blockedUserIds.has(other.id);
   const title = isSelf ? `${state.user?.display_name || 'You'} (You)` : (activeChat.is_group ? activeChat.name : getContactDisplayName(other));
   const avatar = isSelf ? getUserAvatar(state.user) : (activeChat.is_group ? (activeChat.avatar_url || `https://api.dicebear.com/7.x/identicon/svg?seed=${activeChat.name}`) : getUserAvatar(other));
-  const isBlocked = other && state.blockedUserIds.has(other.id);
 
   return `
-  <div class="flex-1 h-full flex flex-col bg-transparent relative overflow-hidden">
+  <div class="flex-1 flex flex-col h-[100dvh] overflow-hidden">
     <!-- Chat Header -->
-    <div class="h-16 px-4 flex items-center justify-between border-b ${state.isDark ? 'glass-nav-dark' : 'glass-nav-light'} shrink-0 z-10">
+    <div class="p-3.5 px-4 md:px-6 border-b ${state.isDark ? 'glass-nav-dark' : 'glass-nav-light'} flex items-center justify-between shrink-0 select-none">
       <div class="flex items-center gap-3 min-w-0">
-        <button id="btn-chat-back" class="md:hidden p-1 ${state.isDark ? 'text-slate-400 hover:text-slate-200' : 'text-slate-600 hover:text-slate-900'}"><span class="mdi mdi-arrow-left text-xl"></span></button>
-        <img src="${avatar}" class="w-10 h-10 rounded-2xl object-cover bg-slate-900 border ${state.isDark ? 'border-white/10' : 'border-slate-200'} shrink-0 ring-1 ring-blue-500/30 shadow" />
+        <button id="btn-chat-back" class="md:hidden p-2 -ml-2 text-slate-400 hover:text-white rounded-xl"><span class="mdi mdi-arrow-left text-xl"></span></button>
+        <div class="relative cursor-pointer" id="chat-header-user">
+          <img src="${avatar}" class="w-10 h-10 rounded-2xl object-cover bg-slate-900 border ${state.isDark ? 'border-white/10' : 'border-slate-200'} shadow-sm" />
+          ${isSelf ? `<span class="absolute -bottom-1 -right-1 p-0.5 bg-blue-600 text-white rounded-full text-[9px] mdi mdi-bookmark-check"></span>` : ''}
+          ${activeChat.is_group ? `<span class="absolute -bottom-1 -right-1 p-0.5 bg-blue-600 text-white rounded-full text-[9px] mdi mdi-account-multiple"></span>` : ''}
+        </div>
         <div class="min-w-0">
-          <div class="flex items-center gap-2">
-            <h3 class="font-semibold text-sm truncate ${state.isDark ? 'text-slate-100' : 'text-slate-900'}">${title}</h3>
-            ${isSelf ? `<span class="text-[10px] font-mono font-bold text-blue-400 bg-blue-500/10 px-1.5 py-0.2 rounded-md border border-blue-500/20">Personal Vault</span>` : ''}
-            ${other ? `<span class="text-[10px] font-mono font-bold text-amber-500 bg-amber-500/10 px-1.5 py-0.2 rounded-md border border-amber-500/20">#${other.royal_id}</span>` : ''}
-            ${activeChat.is_group ? `<span class="text-[10px] font-mono font-bold text-blue-400 bg-blue-500/10 px-1.5 py-0.2 rounded-md border border-blue-500/20">#GRP-${activeChat.group_royal_id || 'PUBLIC'}</span>` : ''}
+          <h3 class="font-bold text-sm truncate ${state.isDark ? 'text-white' : 'text-slate-900'}">${title}</h3>
+          <div class="flex items-center gap-1.5 text-[11px] text-slate-400">
+            ${isSelf ? `<span class="text-emerald-400 font-mono">Personal Vault (Notes & 1GB files)</span>` : ''}
+            ${other ? `<span class="font-mono text-amber-400">#${other.royal_id}</span>` : ''}
+            ${activeChat.is_group ? `<span class="font-mono text-blue-400">#GRP-${activeChat.group_royal_id || 'PUBLIC'}</span>` : ''}
           </div>
-          <p class="text-[11px] ${state.isDark ? 'text-slate-400' : 'text-slate-500'}">${isSelf ? 'Message yourself • Personal notes & 1GB transfers' : (activeChat.is_group ? `${activeChat.participant_count || 2} members ${activeChat.is_public ? '• Public Group' : '• Private Group'}` : (other ? `@${other.username}` : 'Direct Chat'))}</p>
         </div>
       </div>
 
@@ -766,7 +789,7 @@ function renderChatArea() {
     <!-- Messages Container -->
     <div id="messages-container" class="flex-1 overflow-y-auto p-4 md:p-6 space-y-3">
       ${state.activeMessages.length === 0 ? `
-        <div class="flex flex-col items-center justify-center h-full text-center text-xs space-y-2 ${state.isDark ? 'text-slate-400' : 'text-slate-500'}">
+        <div class="empty-chat-placeholder flex flex-col items-center justify-center h-full text-center text-xs space-y-2 ${state.isDark ? 'text-slate-400' : 'text-slate-500'} select-none">
           <span class="mdi mdi-message-text-outline text-3xl text-blue-500/40"></span>
           <p class="font-semibold ${state.isDark ? 'text-slate-300' : 'text-slate-700'}">${isSelf ? 'Your Personal Notes & 1GB Cloud Vault' : 'No messages yet'}</p>
           <p>${isSelf ? 'Send notes, copy code, or store files up to 1GB to access across devices & Linux CLI!' : 'Send a message or attach any file up to 1GB!'}</p>
@@ -792,6 +815,87 @@ function renderChatArea() {
   </div>`;
 }
 
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+// Format message content with professional code blocks, inline code, and links
+function formatMessageContent(rawContent) {
+  if (!rawContent) return '';
+
+  // 1. Fenced Code Blocks (```lang\ncode\n```)
+  if (rawContent.includes('```')) {
+    const codeBlockRegex = /```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g;
+    let parts = [];
+    let lastIndex = 0;
+    let match;
+
+    while ((match = codeBlockRegex.exec(rawContent)) !== null) {
+      if (match.index > lastIndex) {
+        parts.push(formatInlineAndLinks(rawContent.substring(lastIndex, match.index)));
+      }
+      const lang = match[1] || 'code';
+      const code = match[2];
+      const encodedCode = encodeURIComponent(code);
+      parts.push(`
+        <div class="code-snippet-card my-2 rounded-2xl overflow-hidden border border-white/15 bg-[#0a0e17] shadow-xl text-left select-text">
+          <div class="flex items-center justify-between px-3.5 py-1.5 bg-black/60 border-b border-white/10 text-[11px] font-mono select-none">
+            <span class="flex items-center gap-1.5 text-cyan-400 font-bold tracking-wider">
+              <span class="mdi mdi-code-tags text-sm"></span>${escapeHtml(lang.toUpperCase())}
+            </span>
+            <button class="btn-copy-code-block px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition-all" data-code="${encodedCode}">
+              <span class="mdi mdi-content-copy text-xs"></span> Copy Code
+            </button>
+          </div>
+          <pre class="p-3.5 font-mono text-xs text-emerald-300 overflow-x-auto whitespace-pre leading-relaxed select-text cursor-text" style="tab-size: 4;"><code>${escapeHtml(code)}</code></pre>
+        </div>
+      `);
+      lastIndex = codeBlockRegex.lastIndex;
+    }
+
+    if (lastIndex < rawContent.length) {
+      parts.push(formatInlineAndLinks(rawContent.substring(lastIndex)));
+    }
+    return parts.join('');
+  }
+
+  // 2. Program detection for raw multi-line code (detects indentation and code keywords)
+  const codeIndicatorRegex = /^(import\s|from\s\w+\simport|def\s|class\s|#include|function\s|const\s|let\s|var\s|public\s|private\s|SELECT\s|CREATE\sTABLE|INSERT\sINTO|<!DOCTYPE|<html|<\?php)/m;
+  const lines = rawContent.split('\n');
+  if (lines.length >= 3 && codeIndicatorRegex.test(rawContent)) {
+    const encodedCode = encodeURIComponent(rawContent);
+    return `
+      <div class="code-snippet-card my-2 rounded-2xl overflow-hidden border border-white/15 bg-[#0a0e17] shadow-xl text-left select-text">
+        <div class="flex items-center justify-between px-3.5 py-1.5 bg-black/60 border-b border-white/10 text-[11px] font-mono select-none">
+          <span class="flex items-center gap-1.5 text-cyan-400 font-bold tracking-wider">
+            <span class="mdi mdi-code-braces text-sm"></span>PROGRAM CODE
+          </span>
+          <button class="btn-copy-code-block px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white text-[11px] font-semibold flex items-center gap-1 transition-all" data-code="${encodedCode}">
+            <span class="mdi mdi-content-copy text-xs"></span> Copy Code
+          </button>
+        </div>
+        <pre class="p-3.5 font-mono text-xs text-emerald-300 overflow-x-auto whitespace-pre leading-relaxed select-text cursor-text" style="tab-size: 4;"><code>${escapeHtml(rawContent)}</code></pre>
+      </div>
+    `;
+  }
+
+  return formatInlineAndLinks(rawContent);
+}
+
+function formatInlineAndLinks(text) {
+  if (!text) return '';
+  let html = escapeHtml(text).replace(/`([^`\n]+)`/g, '<code class="px-1.5 py-0.5 rounded-lg bg-black/40 border border-white/10 text-amber-300 font-mono text-xs select-text">$1</code>');
+  const urlRegex = /(https?:\/\/[^\s<]+)/g;
+  html = html.replace(urlRegex, '<a href="$1" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:text-cyan-300 underline break-all select-text font-medium">$1</a>');
+  return `<p class="whitespace-pre-wrap leading-relaxed select-text cursor-text">${html}</p>`;
+}
+
 // Render Message Bubble with Context Menu, CLI Transfer, Forward, Delete, and Direct Save Actions
 function renderMessageBubble(msg, isMe) {
   const time = msg.created_at ? new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
@@ -800,7 +904,7 @@ function renderMessageBubble(msg, isMe) {
 
   if (msg.is_deleted) {
     return `
-    <div class="flex flex-col my-1.5 ${isMe ? 'items-end' : 'items-start'} opacity-60">
+    <div class="message-bubble-wrapper flex flex-col my-1.5 ${isMe ? 'items-end' : 'items-start'} opacity-60" data-msg-id="${msg.id}">
       <div class="rounded-2xl px-4 py-2 text-xs italic ${state.isDark ? 'bg-slate-900/60 text-slate-400 border border-white/5' : 'bg-slate-100 text-slate-500 border border-slate-200'}">
         🚫 This message was deleted
       </div>
@@ -812,7 +916,7 @@ function renderMessageBubble(msg, isMe) {
     <div class="relative max-w-[85%] md:max-w-[70%]">
       
       <!-- Forward / CLI / Delete Action Toolbar on Hover -->
-      <div class="absolute -top-3 ${isMe ? 'left-0 -translate-x-full' : 'right-0 translate-x-full'} hidden group-hover:flex items-center gap-1 px-2 py-1 ${state.isDark ? 'bg-slate-900/90 border-white/10' : 'bg-white border-slate-200 shadow-md'} border rounded-xl z-20 backdrop-blur-md text-xs">
+      <div class="absolute -top-3 ${isMe ? 'left-0 -translate-x-full' : 'right-0 translate-x-full'} hidden group-hover:flex items-center gap-1 px-2 py-1 ${state.isDark ? 'bg-slate-900/90 border-white/10' : 'bg-white border-slate-200 shadow-md'} border rounded-xl z-20 backdrop-blur-md text-xs select-none">
         <button class="btn-msg-cli p-1 text-purple-400 hover:text-purple-300" data-msg-id="${msg.id}" title="Copy Linux CLI Transfer Command"><span class="mdi mdi-console-line"></span></button>
         <button class="btn-msg-forward p-1 text-blue-400 hover:text-blue-300" data-msg-id="${msg.id}" title="Forward Message"><span class="mdi mdi-share"></span></button>
         ${hasFile ? `
@@ -821,16 +925,16 @@ function renderMessageBubble(msg, isMe) {
         ${isMe ? `<button class="btn-msg-delete p-1 text-red-400 hover:text-red-300" data-msg-id="${msg.id}" title="Delete Message"><span class="mdi mdi-delete-outline"></span></button>` : ''}
       </div>
 
-      <div class="rounded-2xl px-4 py-2.5 text-sm break-words ${isMe ? 'bubble-sent' : (state.isDark ? 'bubble-received-dark' : 'bubble-received-light')} flex flex-col shadow-sm">
+      <div class="rounded-2xl px-4 py-2.5 text-sm break-words ${isMe ? 'bubble-sent' : (state.isDark ? 'bubble-received-dark' : 'bubble-received-light')} flex flex-col shadow-sm select-text">
         
         ${msg.forwarded_from_id ? `
-          <div class="text-[10px] text-amber-300 flex items-center gap-1 mb-1 opacity-80 font-mono">
+          <div class="text-[10px] text-amber-300 flex items-center gap-1 mb-1 opacity-80 font-mono select-none">
             <span class="mdi mdi-share"></span> Forwarded Message
           </div>
         ` : ''}
 
         ${msg.message_type === 'image' ? `
-          <div class="mb-2 -mx-1.5 -mt-1 rounded-2xl overflow-hidden cursor-pointer border border-white/10 shadow-sm group/img relative" data-lightbox="${downloadUrl}">
+          <div class="mb-2 -mx-1.5 -mt-1 rounded-2xl overflow-hidden cursor-pointer border border-white/10 shadow-sm group/img relative select-none" data-lightbox="${downloadUrl}">
             <img src="${downloadUrl}" alt="Attached Image" loading="lazy" class="w-full max-h-72 object-cover transition-transform group-hover/img:scale-102" onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\\'p-3 bg-black/40 text-xs text-amber-300 flex items-center gap-2\\'><span class=\\'mdi mdi-image-broken\\'></span> Photo attached (${msg.file_name || 'image'})</div>'" />
             <div class="absolute inset-0 bg-black/30 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-semibold gap-1">
               <span class="mdi mdi-magnify-plus-outline text-lg"></span> View Full Size
@@ -840,7 +944,7 @@ function renderMessageBubble(msg, isMe) {
         ` : ''}
 
         ${['file', 'document', 'archive', 'video', 'audio'].includes(msg.message_type) ? `
-          <div class="flex items-center gap-3 p-3 bg-black/25 rounded-2xl mb-2 border border-white/10 backdrop-blur-sm">
+          <div class="flex items-center gap-3 p-3 bg-black/25 rounded-2xl mb-2 border border-white/10 backdrop-blur-sm select-none">
             <span class="mdi mdi-file-document text-2xl text-blue-300"></span>
             <div class="flex-1 min-w-0">
               <p class="font-semibold text-xs truncate text-white">${msg.file_name || 'Attached File'}</p>
@@ -851,7 +955,7 @@ function renderMessageBubble(msg, isMe) {
           </div>
         ` : ''}
 
-        ${msg.content && msg.content !== msg.file_name ? `<p class="whitespace-pre-wrap leading-relaxed">${msg.content}</p>` : ''}
+        ${msg.content && msg.content !== msg.file_name ? `<div class="message-content-body select-text cursor-text">${formatMessageContent(msg.content)}</div>` : ''}
 
         <!-- Clean Timestamp Flow -->
         <div class="flex items-center justify-end gap-1 mt-1.5 pt-0.5 text-[10px] opacity-75 font-mono select-none">
@@ -1644,21 +1748,24 @@ function flushLocalIceCandidates(callId) {
   toSend.forEach(cand => sendLocalCandidate(callId, cand));
 }
 
-async function flushRemoteIceCandidates() {
+function flushRemoteIceCandidates() {
   if (!state.peerConnection || !state.peerConnection.remoteDescription) return;
   const toApply = [...pendingRemoteIceCandidates];
   pendingRemoteIceCandidates = [];
-  for (const cand of toApply) {
+  for (let cand of toApply) {
     try {
-      await state.peerConnection.addIceCandidate(new RTCIceCandidate(cand));
+      if (typeof cand === 'string') {
+        try { cand = JSON.parse(cand); } catch (e) {}
+      }
+      if (cand && (cand.candidate || cand.sdpMid !== undefined)) {
+        state.peerConnection.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+      }
     } catch (e) {}
   }
 }
 
 function playRemoteAudioStream(stream) {
   console.log('[WebRTC] Playing remote audio stream:', stream);
-  
-  // 1. Play via HTML5 Audio Element
   const audioEl = document.getElementById('remote-audio');
   if (audioEl) {
     audioEl.srcObject = stream;
@@ -1666,25 +1773,12 @@ function playRemoteAudioStream(stream) {
     audioEl.volume = 1.0;
     const playPromise = audioEl.play();
     if (playPromise !== undefined) {
-      playPromise.catch(err => {
-        console.warn('[WebRTC] HTML5 audio play blocked:', err);
+      playPromise.then(() => {
+        console.log('[WebRTC] Remote audio stream playing smoothly 🔊');
+      }).catch(err => {
+        console.warn('[WebRTC] Remote audio play blocked by browser policy:', err);
       });
     }
-  }
-
-  // 2. Play via WebAudio Context for mobile device speaker routing
-  try {
-    if (sharedAudioCtx && sharedAudioCtx.state !== 'closed') {
-      if (sharedAudioCtx.state === 'suspended') {
-        sharedAudioCtx.resume().catch(() => {});
-      }
-      if (!remoteAudioSourceNode) {
-        remoteAudioSourceNode = sharedAudioCtx.createMediaStreamSource(stream);
-        remoteAudioSourceNode.connect(sharedAudioCtx.destination);
-      }
-    }
-  } catch (err) {
-    console.warn('[WebRTC] WebAudio bridge notice:', err);
   }
 }
 
@@ -1692,6 +1786,14 @@ async function startVoiceCall(chatId, receiverId) {
   processedIceCandidates.clear();
   pendingLocalIceCandidates = [];
   pendingRemoteIceCandidates = [];
+
+  // Unlock audio playback during user gesture
+  const audioEl = document.getElementById('remote-audio');
+  if (audioEl) {
+    audioEl.muted = false;
+    audioEl.volume = 1.0;
+    audioEl.play().catch(() => {});
+  }
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -1714,7 +1816,7 @@ async function startVoiceCall(chatId, receiverId) {
     state.localStream = stream;
     state.peerConnection = new RTCPeerConnection(rtcConfig);
 
-    // Add audio tracks directly (creates sendrecv transceiver automatically)
+    // Add audio tracks directly
     stream.getTracks().forEach(track => {
       state.peerConnection.addTrack(track, stream);
     });
@@ -1766,6 +1868,14 @@ async function answerVoiceCall() {
   pendingLocalIceCandidates = [];
   pendingRemoteIceCandidates = [];
 
+  // Unlock audio element immediately on user click gesture
+  const audioEl = document.getElementById('remote-audio');
+  if (audioEl) {
+    audioEl.muted = false;
+    audioEl.volume = 1.0;
+    audioEl.play().catch(() => {});
+  }
+
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -1811,8 +1921,14 @@ async function answerVoiceCall() {
     };
 
     if (state.activeCall.sdp_offer) {
-      await state.peerConnection.setRemoteDescription(new RTCSessionDescription(state.activeCall.sdp_offer));
-      await flushRemoteIceCandidates();
+      let offerDesc = state.activeCall.sdp_offer;
+      if (typeof offerDesc === 'string') {
+        try { offerDesc = JSON.parse(offerDesc); } catch (e) {}
+      }
+      if (offerDesc && (offerDesc.sdp || offerDesc.type)) {
+        await state.peerConnection.setRemoteDescription(new RTCSessionDescription(offerDesc));
+        flushRemoteIceCandidates();
+      }
     }
 
     const answer = await state.peerConnection.createAnswer({
@@ -1915,8 +2031,14 @@ function startCallPolling() {
         stopRingtoneSound();
         if (serverCall.caller_id === state.user?.id && serverCall.sdp_answer) {
           if (state.peerConnection && state.peerConnection.signalingState === 'have-local-offer') {
-            await state.peerConnection.setRemoteDescription(new RTCSessionDescription(serverCall.sdp_answer)).catch(() => {});
-            await flushRemoteIceCandidates();
+            let answerDesc = serverCall.sdp_answer;
+            if (typeof answerDesc === 'string') {
+              try { answerDesc = JSON.parse(answerDesc); } catch (e) {}
+            }
+            if (answerDesc && (answerDesc.sdp || answerDesc.type)) {
+              await state.peerConnection.setRemoteDescription(new RTCSessionDescription(answerDesc)).catch(() => {});
+              flushRemoteIceCandidates();
+            }
           }
         }
         startCallTimer();
@@ -1926,16 +2048,22 @@ function startCallPolling() {
 
       // Ingest remote ICE candidates
       if (iceRes.candidates && iceRes.candidates.length > 0 && state.peerConnection) {
-        for (const cand of iceRes.candidates) {
-          const candKey = JSON.stringify(cand);
+        for (let cand of iceRes.candidates) {
+          const candKey = typeof cand === 'string' ? cand : JSON.stringify(cand);
           if (!processedIceCandidates.has(candKey)) {
             processedIceCandidates.add(candKey);
+            let candObj = cand;
+            if (typeof candObj === 'string') {
+              try { candObj = JSON.parse(candObj); } catch (e) {}
+            }
             if (state.peerConnection.remoteDescription) {
               try {
-                await state.peerConnection.addIceCandidate(new RTCIceCandidate(cand));
+                if (candObj && (candObj.candidate || candObj.sdpMid !== undefined)) {
+                  await state.peerConnection.addIceCandidate(new RTCIceCandidate(candObj));
+                }
               } catch (err) {}
             } else {
-              pendingRemoteIceCandidates.push(cand);
+              pendingRemoteIceCandidates.push(candObj);
             }
           }
         }
@@ -1999,6 +2127,165 @@ async function loadMessages(chatId) {
     const chat = state.chats.find(c => c.id === chatId);
     if (chat) chat.unread_count = 0;
   } catch (e) {}
+}
+
+// Bind interactions on a single message element (Context Menu, Copy Code, CLI, Direct Download, Delete)
+function bindSingleMessageEvents(wrapper) {
+  if (!wrapper || !wrapper.classList.contains('message-bubble-wrapper')) return;
+
+  // 1. Right-Click Context Menu
+  wrapper.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const msgId = wrapper.getAttribute('data-msg-id');
+    const hasFile = wrapper.getAttribute('data-has-file') === 'true';
+    const textContent = decodeURIComponent(wrapper.getAttribute('data-content') || '');
+    const fileName = decodeURIComponent(wrapper.getAttribute('data-filename') || '');
+    const isMe = wrapper.getAttribute('data-is-me') === 'true';
+    const downloadUrl = `${API.getBaseUrl()}/files/download/${msgId}`;
+
+    let x = e.clientX;
+    let y = e.clientY;
+
+    if (x + 230 > window.innerWidth) x = window.innerWidth - 240;
+    if (y + 240 > window.innerHeight) y = window.innerHeight - 250;
+
+    state.msgContextMenu = {
+      x: Math.max(10, x),
+      y: Math.max(10, y),
+      msgId,
+      hasFile,
+      textContent,
+      fileName,
+      isMe,
+      downloadUrl
+    };
+    render();
+  });
+
+  // 2. 1-Click Code Block Copy
+  wrapper.querySelectorAll('.btn-copy-code-block').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const code = decodeURIComponent(btn.getAttribute('data-code') || '');
+      if (code) {
+        navigator.clipboard.writeText(code);
+        const orig = btn.innerHTML;
+        btn.innerHTML = `<span class="mdi mdi-check text-emerald-400"></span> Copied!`;
+        showToast('Program code copied to clipboard! 📋', 'success');
+        setTimeout(() => { btn.innerHTML = orig; }, 2000);
+      }
+    });
+  });
+
+  // 3. Hover Toolbar CLI Transfer
+  wrapper.querySelectorAll('.btn-msg-cli').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const msgId = btn.getAttribute('data-msg-id');
+      if (msgId) await triggerCliTransfer(msgId);
+    });
+  });
+
+  // 4. Hover Toolbar Forward
+  wrapper.querySelectorAll('.btn-msg-forward').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const msgId = btn.getAttribute('data-msg-id');
+      const msg = state.activeMessages.find(m => m.id === msgId);
+      if (msg) {
+        state.showForwardModal = msg;
+        render();
+      }
+    });
+  });
+
+  // 5. Direct Download
+  wrapper.querySelectorAll('.btn-direct-download').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const url = btn.getAttribute('data-url');
+      const filename = btn.getAttribute('data-filename');
+      if (url) downloadFileDirect(url, filename);
+    });
+  });
+
+  // 6. Delete for Everyone
+  wrapper.querySelectorAll('.btn-msg-delete').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!confirm('Delete this message for everyone?')) return;
+      const msgId = btn.getAttribute('data-msg-id');
+      try {
+        await API.request(`/messages/${msgId}`, { method: 'DELETE' });
+        const target = state.activeMessages.find(m => m.id === msgId);
+        if (target) {
+          target.is_deleted = true;
+          target.content = '🚫 This message was deleted';
+        }
+        wrapper.innerHTML = `
+          <div class="rounded-2xl px-4 py-2 text-xs italic ${state.isDark ? 'bg-slate-900/60 text-slate-400 border border-white/5' : 'bg-slate-100 text-slate-500 border border-slate-200'}">
+            🚫 This message was deleted
+          </div>
+        `;
+        wrapper.classList.add('opacity-60');
+        showToast('Message deleted', 'info');
+      } catch (err) {
+        showToast('Failed to delete message', 'error');
+      }
+    });
+  });
+
+  // 7. Lightbox Click
+  wrapper.querySelectorAll('[data-lightbox]').forEach(el => {
+    el.addEventListener('click', () => {
+      state.lightboxMedia = el.getAttribute('data-lightbox');
+      render();
+    });
+  });
+}
+
+// Append new message bubble smoothly into chat without re-rendering or wiping typed text
+function appendMessageToChat(msg, isMe) {
+  const container = document.getElementById('messages-container');
+  if (!container) return;
+
+  // Prevent duplicate rendering
+  if (container.querySelector(`[data-msg-id="${msg.id}"]`)) return;
+
+  // Remove empty chat placeholder if present
+  const placeholder = container.querySelector('.empty-chat-placeholder');
+  if (placeholder) placeholder.remove();
+
+  const temp = document.createElement('div');
+  temp.innerHTML = renderMessageBubble(msg, isMe);
+  const msgEl = temp.firstElementChild;
+  if (msgEl) {
+    container.appendChild(msgEl);
+    bindSingleMessageEvents(msgEl);
+  }
+
+  // Smooth scroll down
+  container.scrollTop = container.scrollHeight;
+}
+
+// Update chat item preview in sidebar directly without re-rendering the sidebar
+function updateSidebarChatItem(chatId, lastMsg) {
+  if (!chatId || !lastMsg) return;
+  const item = document.querySelector(`.chat-list-item[data-chat-id="${chatId}"]`);
+  if (!item) return;
+
+  const msgPreviewEl = item.querySelector('.chat-last-msg-preview');
+  if (msgPreviewEl) {
+    msgPreviewEl.innerText = lastMsg.is_deleted
+      ? '🚫 This message was deleted'
+      : (lastMsg.message_type !== 'text' ? `📎 [${lastMsg.message_type.toUpperCase()}] ${lastMsg.file_name || ''}` : lastMsg.content);
+  }
+  const timeEl = item.querySelector('.chat-time-preview');
+  if (timeEl && lastMsg.created_at) {
+    timeEl.innerText = new Date(lastMsg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
 }
 
 function bindMainEvents() {
@@ -2294,48 +2581,8 @@ function bindMainEvents() {
     }
   });
 
-  // Direct File Download Buttons
-  document.querySelectorAll('.btn-direct-download').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const url = btn.getAttribute('data-url');
-      const filename = btn.getAttribute('data-filename');
-      if (url) downloadFileDirect(url, filename);
-    });
-  });
-
-  // Message Right-Click / Context Menu Handler
-  document.querySelectorAll('.message-bubble-wrapper').forEach(wrapper => {
-    wrapper.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-
-      const msgId = wrapper.getAttribute('data-msg-id');
-      const hasFile = wrapper.getAttribute('data-has-file') === 'true';
-      const textContent = decodeURIComponent(wrapper.getAttribute('data-content') || '');
-      const fileName = decodeURIComponent(wrapper.getAttribute('data-filename') || '');
-      const isMe = wrapper.getAttribute('data-is-me') === 'true';
-      const downloadUrl = `${API.getBaseUrl()}/files/download/${msgId}`;
-
-      let x = e.clientX;
-      let y = e.clientY;
-
-      if (x + 230 > window.innerWidth) x = window.innerWidth - 240;
-      if (y + 240 > window.innerHeight) y = window.innerHeight - 250;
-
-      state.msgContextMenu = {
-        x: Math.max(10, x),
-        y: Math.max(10, y),
-        msgId,
-        hasFile,
-        textContent,
-        fileName,
-        isMe,
-        downloadUrl
-      };
-      render();
-    });
-  });
+  // Bind interactions for all message bubbles (Context Menu, Copy Code, CLI, Direct Download, Delete)
+  document.querySelectorAll('.message-bubble-wrapper').forEach(bindSingleMessageEvents);
 
   // Dismiss context menu on backdrop click
   document.getElementById('msg-context-menu-backdrop')?.addEventListener('click', () => {
@@ -2604,14 +2851,27 @@ function bindMainEvents() {
     render();
   });
 
-  // Message Send
+  // Message Send (Seamless UI update, zero page reload or clearing of typed text)
   const chatForm = document.getElementById('chat-input-form');
   const chatInput = document.getElementById('chat-message-input');
+
+  chatInput?.addEventListener('input', (e) => {
+    if (state.activeChatId) {
+      state.chatDrafts = state.chatDrafts || {};
+      state.chatDrafts[state.activeChatId] = e.target.value;
+    }
+  });
+
   chatForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const content = chatInput.value.trim();
     if (!content || !state.activeChatId) return;
+
+    // Clear input field & draft immediately
     chatInput.value = '';
+    if (state.chatDrafts) {
+      state.chatDrafts[state.activeChatId] = '';
+    }
 
     try {
       const res = await API.request(`/messages/${state.activeChatId}`, {
@@ -2619,10 +2879,8 @@ function bindMainEvents() {
         body: JSON.stringify({ content })
       });
       state.activeMessages.push(res.message);
-      render();
-      const container = document.getElementById('messages-container');
-      if (container) container.scrollTop = container.scrollHeight;
-      await loadChats();
+      appendMessageToChat(res.message, true);
+      updateSidebarChatItem(state.activeChatId, res.message);
     } catch (err) {
       showToast(err.message || 'Failed to send message', 'error');
     }
@@ -2647,9 +2905,9 @@ function bindMainEvents() {
     try {
       const res = await API.request(`/files/upload/${state.activeChatId}`, { method: 'POST', body: formData });
       state.activeMessages.push(res.message);
-      render();
+      appendMessageToChat(res.message, true);
+      updateSidebarChatItem(state.activeChatId, res.message);
       showToast(`File uploaded! QuickCode: ${res.message.quick_code}`, 'success');
-      await loadChats();
     } catch (err) {
       showToast('Upload failed', 'error');
     }
@@ -2774,33 +3032,41 @@ setInterval(async () => {
     } catch (e) {}
   }
 
-  // 2. Sync Messages for active chat
+  // 2. Sync Messages for active chat (Seamless incremental append, NO full render)
   if (state.activeChatId) {
     try {
       const msgsData = await API.request(`/messages/${state.activeChatId}`).catch(() => ({}));
       const incoming = msgsData.messages || [];
-      if (incoming.length !== state.activeMessages.length) {
-        const newMsgs = incoming.slice(state.activeMessages.length);
+      if (incoming.length > state.activeMessages.length) {
+        const existingIds = new Set(state.activeMessages.map(m => m.id));
+        const newMsgs = incoming.filter(m => !existingIds.has(m.id));
+        state.activeMessages = incoming;
+
+        if (newMsgs.length > 0) {
+          newMsgs.forEach(msg => {
+            appendMessageToChat(msg, msg.sender_id === state.user?.id);
+          });
+          updateSidebarChatItem(state.activeChatId, incoming[incoming.length - 1]);
+
+          // Desktop Notification for new incoming messages
+          if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+            newMsgs.forEach(msg => {
+              if (msg.sender_id !== state.user?.id) {
+                try {
+                  const notif = new Notification(msg.sender_display_name || 'LogsApp Contact', {
+                    body: msg.message_type !== 'text' ? `📎 Sent a ${msg.message_type}: ${msg.file_name || ''}` : msg.content,
+                    icon: msg.sender_avatar_url || 'https://api.dicebear.com/7.x/adventurer/svg?seed=LogsApp'
+                  });
+                  notif.onclick = () => { window.focus(); notif.close(); };
+                } catch (e) {}
+              }
+            });
+          }
+        }
+      } else if (incoming.length < state.activeMessages.length) {
+        // Message was deleted or chat cleared
         state.activeMessages = incoming;
         render();
-        const container = document.getElementById('messages-container');
-        if (container) container.scrollTop = container.scrollHeight;
-
-        // Desktop Notification for new messages
-        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-          newMsgs.forEach(msg => {
-            if (msg.sender_id !== state.user?.id) {
-              try {
-                const notif = new Notification(msg.sender_display_name || 'LogsApp Contact', {
-                  body: msg.message_type !== 'text' ? `📎 Sent a ${msg.message_type}: ${msg.file_name || ''}` : msg.content,
-                  icon: msg.sender_avatar_url || 'https://api.dicebear.com/7.x/adventurer/svg?seed=LogsApp'
-                });
-                notif.onclick = () => { window.focus(); notif.close(); };
-              } catch (e) {}
-            }
-          });
-        }
-        await loadChats();
       }
     } catch (e) {}
   }

@@ -36,8 +36,24 @@ body {
   margin: 0;
   padding: 0;
   overflow: hidden;
-  user-select: none;
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Allow text selection inside chat messages, code blocks, inputs, and textareas */
+.message-bubble-wrapper,
+.message-content-body,
+.code-snippet-card,
+pre,
+code,
+input,
+textarea {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+.code-snippet-card pre {
+  font-family: 'JetBrains Mono', 'Courier New', monospace;
+  tab-size: 4;
 }
 
 /* ─── Ambient Glow Mesh Backgrounds ────────────────────────── */
